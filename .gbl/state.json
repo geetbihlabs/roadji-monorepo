@@ -1,0 +1,44 @@
+{
+  "_comment": "Managed automatically by GBL skills. Do not edit manually unless you know what you're doing.",
+  
+  "phase": "init",
+  "started_at": null,
+  
+  "browser_session": {
+    "cookies_imported_at": null,
+    "cookies_domain": null
+  },
+  "first_deploy_done": false,
+  
+  "planning": {
+    "iteration": 0,
+    "last_verdict": null,
+    "plan_approved": false,
+    "approved_at": null
+  },
+  
+  "tickets": {
+    "total": 0,
+    "created_at": null
+  },
+  
+  "implementation": {
+    "in_progress": null,
+    "current_agent": null,
+    "current_agent_started": null,
+    "completed_tickets": [],
+    "next_ticket": null,
+    "tickets_added_mid_flight": [],
+    "revision_loops": []
+  },
+  
+  "metrics": {
+    "avg_health_score": null,
+    "avg_qa_score": null,
+    "total_revision_loops": 0,
+    "total_bugs_found": 0,
+    "total_tests_added": 0,
+    "deploy_failures": 0,
+    "canary_alerts": 0
+  }
+}

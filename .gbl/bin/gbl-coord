@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# gbl-coord — CLI helper for the GBL Distributed Coordinator
+# ============================================================
+# Agents call this via Bash tool instead of raw curl.
+# Reads GBL_COORDINATOR_URL and GBL_COORDINATOR_TOKEN from environment.
+#
+# Usage:
+#   gbl-coord claim 7 [--ttl 45]
+#   gbl-coord heartbeat 7 --agent gbl-reviewer [--ttl 45]
+#   gbl-coord release 7 [--reason "abandoned"]
+#   gbl-coord complete 7 --data '{"pr_url":"...","version":"v1.3.0"}'
+#   gbl-coord escalate 7 --reason "security ambiguity"
+#   gbl-coord next
+#   gbl-coord state
+#   gbl-coord merge-token acquire [--ttl 20]
+#   gbl-coord merge-token release
+#   gbl-coord merge-token status
+#   gbl-coord plan-lock acquire
+#   gbl-coord plan-lock release
+#   gbl-coord register --tickets '<json>'
+#   gbl-coord config [--lease-ttl 45] [--merge-ttl 20]
+#   gbl-coord health
+
+COORD_URL="${GBL_COORDINATOR_URL:-}"
+COORD_TOKEN="${GBL_COORDINATOR_TOKEN:-}"
+DEV_ID="${GBL_DEVELOPER_ID:-}"
+
+# Fallback: read from global settings.json if environment variables are not injected (e.g. in Antigravity or Cursor)
+if [ -f ~/.claude/settings.json ]; then
+    [ -z "$COORD_URL" ] && COORD_URL=$(cat ~/.claude/settings.json | jq -r '.env.GBL_COORDINATOR_URL // empty')
+    [ -z "$COORD_TOKEN" ] && COORD_TOKEN=$(cat ~/.claude/settings.json | jq -r '.env.GBL_COORDINATOR_TOKEN // empty')
+    [ -z "$DEV_ID" ] && DEV_ID=$(cat ~/.claude/settings.json | jq -r '.env.GBL_DEVELOPER_ID // empty')
+fi
+
+[ -z "$DEV_ID" ] && DEV_ID="$(whoami)"
+PROJECT="${GBL_PROJECT:-$(basename "$(git rev-parse --show-toplevel 2>/dev/null || echo unknown)")}"
+
+if [ -z "$COORD_URL" ]; then
+    echo "ERROR: GBL_COORDINATOR_URL not set" >&2
+    exit 1
+fi
+
+_curl() {
+    local method="$1" path="$2"
+    shift 2
+    local url="${COORD_URL}${path}"
+    local auth_header=""
+    if [ -n "$COORD_TOKEN" ]; then
+        auth_header="-H Authorization: Bearer ${COORD_TOKEN}"
+    fi
+    curl -s -X "$method" "$url" \
+        -H "Content-Type: application/json" \
+        ${auth_header:+"$auth_header"} \
+        "$@"
+}
+
+_get()  { _curl GET  "$@"; }
+_post() { _curl POST "$@"; }
+_put()  { _curl PUT  "$@"; }
+
+case "${1:-help}" in
+
+    # --- Ticket operations ---
+
+    claim)
+        TICKET="${2:?Usage: gbl-coord claim <ticket_id> [--ttl <minutes>]}"
+        TTL=""
+        shift 2
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --ttl) TTL="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        BODY="{\"developer_id\":\"${DEV_ID}\""
+        [ -n "$TTL" ] && BODY="${BODY},\"lease_ttl_minutes\":${TTL}"
+        BODY="${BODY}}"
+        _post "/tickets/${TICKET}/claim" -d "$BODY"
+        ;;
+
+    heartbeat)
+        TICKET="${2:?Usage: gbl-coord heartbeat <ticket_id> --agent <name>}"
+        AGENT="" TTL=""
+        shift 2
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --agent) AGENT="$2"; shift 2 ;;
+                --ttl) TTL="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        BODY="{\"developer_id\":\"${DEV_ID}\",\"agent\":\"${AGENT}\""
+        [ -n "$TTL" ] && BODY="${BODY},\"lease_ttl_minutes\":${TTL}"
+        BODY="${BODY}}"
+        _post "/tickets/${TICKET}/heartbeat" -d "$BODY"
+        ;;
+
+    release)
+        TICKET="${2:?Usage: gbl-coord release <ticket_id> [--reason <text>]}"
+        REASON="done"
+        shift 2
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --reason) REASON="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        _post "/tickets/${TICKET}/release" \
+            -d "{\"developer_id\":\"${DEV_ID}\",\"reason\":\"${REASON}\"}"
+        ;;
+
+    complete)
+        TICKET="${2:?Usage: gbl-coord complete <ticket_id> --data '<json>'}"
+        DATA="{}"
+        shift 2
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --data) DATA="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        _post "/tickets/${TICKET}/complete" \
+            -d "{\"developer_id\":\"${DEV_ID}\",\"completion_data\":${DATA}}"
+        ;;
+
+    escalate)
+        TICKET="${2:?Usage: gbl-coord escalate <ticket_id> --reason <text>}"
+        REASON=""
+        shift 2
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --reason) REASON="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        _post "/tickets/${TICKET}/escalate" \
+            -d "{\"developer_id\":\"${DEV_ID}\",\"reason\":\"${REASON}\"}"
+        ;;
+
+    next)
+        _get "/tickets/next?project=${PROJECT}"
+        ;;
+
+    state)
+        _get "/tickets/state?project=${PROJECT}"
+        ;;
+
+    # --- Merge token ---
+
+    merge-token)
+        case "${2:-status}" in
+            acquire)
+                TTL=""
+                shift 2
+                while [[ $# -gt 0 ]]; do
+                    case "$1" in
+                        --ttl) TTL="$2"; shift 2 ;;
+                        *) shift ;;
+                    esac
+                done
+                BODY="{\"developer_id\":\"${DEV_ID}\""
+                [ -n "$TTL" ] && BODY="${BODY},\"ttl_minutes\":${TTL}"
+                BODY="${BODY}}"
+                _post "/merge-token/acquire" -d "$BODY"
+                ;;
+            release)
+                _post "/merge-token/release" \
+                    -d "{\"developer_id\":\"${DEV_ID}\",\"reason\":\"done\"}"
+                ;;
+            status)
+                _get "/merge-token/status"
+                ;;
+            *) echo "Usage: gbl-coord merge-token {acquire|release|status}" >&2; exit 1 ;;
+        esac
+        ;;
+
+    # --- Plan lock ---
+
+    plan-lock)
+        case "${2:-}" in
+            acquire)
+                TTL=""
+                shift 2
+                while [[ $# -gt 0 ]]; do
+                    case "$1" in
+                        --ttl) TTL="$2"; shift 2 ;;
+                        *) shift ;;
+                    esac
+                done
+                BODY="{\"developer_id\":\"${DEV_ID}\""
+                [ -n "$TTL" ] && BODY="${BODY},\"ttl_minutes\":${TTL}"
+                BODY="${BODY}}"
+                _post "/plan/lock" -d "$BODY"
+                ;;
+            release)
+                _post "/plan/unlock" \
+                    -d "{\"developer_id\":\"${DEV_ID}\",\"reason\":\"done\"}"
+                ;;
+            *) echo "Usage: gbl-coord plan-lock {acquire|release}" >&2; exit 1 ;;
+        esac
+        ;;
+
+    # --- Bulk register ---
+
+    register)
+        DATA=""
+        shift
+        while [[ $# -gt 0 ]]; do
+            case "$1" in
+                --tickets) DATA="$2"; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        _post "/tickets/register" -d "$DATA"
+        ;;
+
+    # --- Config ---
+
+    config)
+        shift
+        if [ $# -eq 0 ]; then
+            _get "/config/${PROJECT}"
+        else
+            BODY="{"
+            FIRST=true
+            while [[ $# -gt 0 ]]; do
+                case "$1" in
+                    --lease-ttl)
+                        $FIRST || BODY="${BODY},"
+                        BODY="${BODY}\"lease_ttl_minutes\":$2"
+                        FIRST=false; shift 2 ;;
+                    --merge-ttl)
+                        $FIRST || BODY="${BODY},"
+                        BODY="${BODY}\"merge_token_ttl_minutes\":$2"
+                        FIRST=false; shift 2 ;;
+                    --heartbeat)
+                        $FIRST || BODY="${BODY},"
+                        BODY="${BODY}\"heartbeat_interval_minutes\":$2"
+                        FIRST=false; shift 2 ;;
+                    *) shift ;;
+                esac
+            done
+            BODY="${BODY}}"
+            _put "/config/${PROJECT}" -d "$BODY"
+        fi
+        ;;
+
+    # --- Health ---
+
+    health)
+        _get "/health"
+        ;;
+
+    # --- Help ---
+
+    help|--help|-h)
+        echo "gbl-coord — CLI for the GBL Distributed Coordinator"
+        echo ""
+        echo "Ticket operations:"
+        echo "  claim <id> [--ttl <min>]         Claim a ticket with lease"
+        echo "  heartbeat <id> --agent <name>    Renew lease, update agent"
+        echo "  release <id> [--reason <text>]   Release (abandon) a claim"
+        echo "  complete <id> --data '<json>'    Mark completed"
+        echo "  escalate <id> --reason <text>    Mark escalated"
+        echo "  next                             Next unblocked ticket"
+        echo "  state                            Full global state snapshot"
+        echo ""
+        echo "Merge token:"
+        echo "  merge-token acquire [--ttl <min>]"
+        echo "  merge-token release"
+        echo "  merge-token status"
+        echo ""
+        echo "Plan lock:"
+        echo "  plan-lock acquire [--ttl <min>]"
+        echo "  plan-lock release"
+        echo ""
+        echo "Admin:"
+        echo "  register --tickets '<json>'      Bulk-register tickets"
+        echo "  config [--lease-ttl N] [--merge-ttl N] [--heartbeat N]"
+        echo "  health                           Service health check"
+        echo ""
+        echo "Environment:"
+        echo "  GBL_COORDINATOR_URL    (required)"
+        echo "  GBL_COORDINATOR_TOKEN  (required for auth)"
+        echo "  GBL_DEVELOPER_ID      (default: \$(whoami))"
+        echo "  GBL_PROJECT            (default: git repo basename)"
+        ;;
+
+    *)
+        echo "Unknown command: $1. Run 'gbl-coord help' for usage." >&2
+        exit 1
+        ;;
+esac

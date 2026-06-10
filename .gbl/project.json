@@ -1,0 +1,77 @@
+{
+  "_comment": "Fill this in before running /gbl-plan-loop. All fields required.",
+  
+  "project": {
+    "name": "your-project-name",
+    "description": "One-sentence description of what this project does",
+    "type": "web_app"
+  },
+  
+  "github": {
+    "owner": "your-github-username-or-org",
+    "repo": "your-repo-name",
+    "default_branch": "main",
+    "labels": {
+      "_comment": "Run 'gh label create' for each label below before ticket creation",
+      "type": ["type:feat", "type:bug", "type:chore", "type:design", "type:security", "type:complex", "type:trivial"],
+      "layer": ["layer:foundation", "layer:data", "layer:auth", "layer:service", "layer:api", "layer:ui", "layer:integration", "layer:polish", "layer:test"]
+    }
+  },
+  
+  "stack": {
+    "language": "typescript",
+    "runtime": "node",
+    "framework": "nextjs",
+    "database": "postgresql",
+    "orm": "prisma",
+    "test_framework": "vitest",
+    "package_manager": "bun",
+    "_comment": "Fill in your actual stack. This is read by every agent to make tech decisions."
+  },
+  
+  "environments": {
+    "staging": {
+      "url": "https://staging.yourapp.com",
+      "deploy_platform": "fly.io"
+    },
+    "production": {
+      "url": "https://yourapp.com",
+      "deploy_platform": "fly.io"
+    }
+  },
+  
+  "autonomy": {
+    "require_human_merge": false,
+    "_comment": "true = devops stops after /ship and waits for PM merge approval (checkpoint C5). false = autonomous merge after all gates pass."
+  },
+  
+  "conventions": {
+    "branch_prefix": "feat/ticket-{number}-{slug}",
+    "commit_format": "conventional",
+    "pr_template": "Closes #{ticket}"
+  },
+  
+  "coordination": {
+    "mode": "remote",
+    "coordinator_url": "https://your-gcp-vm:8420",
+    "lease_ttl_minutes": 45,
+    "heartbeat_interval_minutes": 10,
+    "merge_token_ttl_minutes": 20,
+    "plan_lock_ttl_minutes": 10,
+    "github_mirror": true
+  },
+  
+  "gbrain": {
+    "mode": "remote_mcp",
+    "mcp_server_name": "gbrain",
+    "_comment_url": "MCP URL + bearer token live in Claude Code MCP config and ~/.gbrain/config.json — NEVER in this file (it is committed to git)",
+    "split_engine_local_code_index": true,
+    "repo_policy": "read-write"
+  },
+
+  "gstack": {
+    "installed": true,
+    "skills_path": "~/.claude/skills/gstack",
+    "project_slug": "your-project-name"
+  }
+}
